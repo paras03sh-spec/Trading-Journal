@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { mergeDay, syncedAt, TradePlanBlock, DayDataPanel, PlanAnalytics } from './planData';
+import { mergeDay, syncedAt, TradePlanBlock, DayDataPanel, PlanAnalytics, TestTradesPanel, TestAnalytics } from './planData';
 import { supabase, loadDay, saveDay, loadIndex, saveIndex, loadAllDays, getCurrentUser, signIn, signUp, signOut, loadSwingPositions, saveSwingPosition, deleteSwingPosition, loadFxRate } from './supabase';
 
 const POINT_VALUES = { ES: 50, NQ: 20, MES: 5, MNQ: 2 };
@@ -1449,7 +1449,7 @@ function TradovateImportModal({onClose, onImport}) {
   );
 }
 
-function TradesTab({trades,onChange,eod,onEodChange,date,isMobile,userId,onJumpToDate,pre}){
+function TradesTab({trades,onChange,eod,onEodChange,date,isMobile,userId,onJumpToDate,pre,testTrades}){
   const update=(i,t)=>{
     let newTrades = trades.map((x,j)=>j===i?t:x);
     // HTF/Short-Term context and Opening Type describe the whole session, not
@@ -1735,6 +1735,7 @@ function TradesTab({trades,onChange,eod,onEodChange,date,isMobile,userId,onJumpT
 
       <SummaryBar trades={trades}/>
       <DayDataPanel pre={pre} trades={trades} C={C}/>
+      <TestTradesPanel tests={(testTrades||[]).filter(t=>t&&t.result)} C={C}/>
       {trades.map((t,i)=>(
         <TradeCard key={i} index={i} trade={t} onChange={nt=>update(i,nt)} onRemove={()=>remove(i)} isMobile={isMobile} userId={userId}/>
       ))}
@@ -2631,6 +2632,7 @@ function AnalyticsTab({userId,isMobile,onJumpToDate,days,onRefreshDays}){
 
   const SECTIONS=[
     ['plan','Plan & Data'],
+    ['test1m','1m Entry Test'],
     ['equity','Equity & Drawdown'],
     ['setup','Setup'],['trigger','Entry Trigger'],['attempt','Entry Attempt'],['confluence','Level Confluence'],
     ['stContext','Short-Term Context'],['htfContext','HTF Context'],['openingType','Opening Type'],['compositeBalanceExtreme','Balance Extreme'],['mExtremeDevBand','M Dev Band'],['wExtremeDevBand','W Dev Band'],['direction','Direction'],
@@ -2675,7 +2677,8 @@ function AnalyticsTab({userId,isMobile,onJumpToDate,days,onRefreshDays}){
         )}
       </div>
 
-      {s.totalTrades===0?(
+      {section==='test1m'&&<TestAnalytics days={days} C={C}/>}
+      {section==='test1m'?null:s.totalTrades===0?(
         <div style={{textAlign:'center',color:C.textMut,padding:'40px 0',fontSize:13}}>No completed trades match the current filters.</div>
       ):(<>
 
@@ -4687,7 +4690,7 @@ export default function App(){
             <div style={{textAlign:'center',color:C.textMut,fontSize:13,padding:'60px 0'}}>Loading...</div>
           ):(
             <div className="tj-tab-content" key={tab}>
-              {tab===0&&<TradesTab pre={dayData.pre} trades={dayData.trades} onChange={updateTrades} eod={dayData.eod} onEodChange={updateEod} date={selectedDate} isMobile={isMobile} userId={user?.id} onJumpToDate={d=>setSelectedDate(d)}/>}
+              {tab===0&&<TradesTab pre={dayData.pre} testTrades={dayData.test_trades_1m} trades={dayData.trades} onChange={updateTrades} eod={dayData.eod} onEodChange={updateEod} date={selectedDate} isMobile={isMobile} userId={user?.id} onJumpToDate={d=>setSelectedDate(d)}/>}
               {tab===1&&<AnalyticsTab userId={user?.id} isMobile={isMobile} onJumpToDate={d=>{setSelectedDate(d);setTab(0);}} days={allDaysCache} onRefreshDays={refreshAllDaysCache}/>}
               {tab===2&&<SwingTab userId={user?.id} isMobile={isMobile}/>}
             </div>
