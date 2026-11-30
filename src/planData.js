@@ -40,6 +40,8 @@ export function mergeDay(server, local) {
     if (sr !== lr && (lr === '' || lr.startsWith('Auto recap') || sr.includes(lr))) eod = { ...local.eod, review: sr };
   }
   const merged = { ...server, ...local, pre, trades, eod };
+  // 1m test trades are written only by the sync, so a newer sync's list wins over a stale tab
+  if (serverNewer && server.test_trades_1m) merged.test_trades_1m = server.test_trades_1m;
   if (deleted.size) merged.deletedSyncKeys = [...deleted];
   return merged;
 }
@@ -411,6 +413,71 @@ export function PlanAnalytics({ days, C }) {
           <MiniTable C={C} cols={['Date', 'Entry', 'Side', 'Kept', 'Furthest', 'First 8-pt reversal', 'Level']} rows={exitRows} />
         </Box>
       )}
+    </div>
+  );
+}
+
+// ── 1-minute-chart entry test (playbook section 8, 30 Nov) ───────────────────
+// Stored on the day as data.test_trades_1m, apart from data.trades, so the main stats and the
+// go-live gate never see them. Always scored as 1 MES whatever size was taken.
+export const MES_PER_PT = 5;
+export const testTradesOf = data => ((data && data.test_trades_1m) || []).filter(t => t && t.result);
+const ptsPerContract = t => { const p = num(t.rStats && t.rStats.points != null ? t.rStats.points : t.points); return p == null ? null : (t.rStats ? p : p / Math.max(1, num(t.contracts) || 1)); };
+
+export function testStats(tests) {
+  const xs = tests || [];
+  const wins = xs.filter(t => t.result === 'W').length;
+  const rs = xs.map(tradeR).filter(r => r != null);
+  const pts = xs.map(ptsPerContract).filter(p => p != null);
+  return {
+    n: xs.length, wins, winRate: xs.length ? wins / xs.length : null,
+    totalR: Math.round(100 * rs.reduce((a, b) => a + b, 0)) / 100,
+    avgR: avg(rs), avgBestR: avg(xs.map(bestR)),
+    pnl: Math.round(100 * pts.reduce((a, b) => a + b, 0) * MES_PER_PT) / 100,
+  };
+}
+
+const testRow = (t, date) => {
+  const p = ptsPerContract(t);
+  return [date || null, t.entryTime, t.direction, `${t.avgEntry || '—'} → ${(t.partials && t.partials[0] && t.partials[0].price) || '—'}`,
+    p == null ? '—' : p, tradeR(t) ?? '—', bestR(t) ?? '—', p == null ? '—' : '$' + (p * MES_PER_PT).toFixed(2), t.sizeTaken || `${t.contracts || 1} ${t.ticker || ''}`];
+};
+
+export function TestTradesPanel({ tests, C }) {
+  const xs = tests || [];
+  if (!xs.length) return null;
+  const s = testStats(xs);
+  return (
+    <Box C={C} title="1m entry test (separate bucket)" sub="Entries tested on the 1-minute chart. Scored as 1 MES whatever size was taken; not part of the day's stats or the go-live gate.">
+      <div style={{ fontSize: 13, color: C.text, marginBottom: 8 }}>
+        {s.n} trade{s.n === 1 ? '' : 's'} · {s.wins} win{s.wins === 1 ? '' : 's'} · {s.totalR}R · <b style={{ color: s.pnl >= 0 ? C.green : C.red }}>{s.pnl >= 0 ? '+' : '-'}${Math.abs(s.pnl).toFixed(2)}</b> (1 MES)
+      </div>
+      <MiniTable C={C} cols={['Entry', 'Side', 'Price', 'Pts', 'R', 'Best R', '1 MES', 'Size taken']}
+        rows={xs.map(t => testRow(t).slice(1))} />
+    </Box>
+  );
+}
+
+export function TestAnalytics({ days, C }) {
+  const tests = [], main = [];
+  (days || []).forEach(d => {
+    testTradesOf(d.data).forEach(t => tests.push({ ...t, _date: d.date }));
+    ((d.data && d.data.trades) || []).forEach(t => { if (t.ticker && t.result && t.valid === true) main.push(t); });
+  });
+  const T = testStats(tests), M = testStats(main);
+  const line = (name, s) => [name, s.n, s.winRate == null ? '—' : Math.round(s.winRate * 100) + '%', s.avgR, s.avgBestR, s.totalR];
+  const sorted = [...tests].sort((a, b) => ((a._date + a.entryTime) < (b._date + b.entryTime) ? 1 : -1));
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <Box C={C} title="1m entry test vs main trades" sub={`Review after 20 test trades (${T.n}/20 so far). Main = plan-valid trades on the Heikin-Ashi chart. Tests are scored as 1 MES.`}>
+        <MiniTable C={C} cols={['Bucket', 'Trades', 'Win %', 'Avg R', 'Avg best R', 'Total R']} rows={[line('1m test', T), line('Main (valid)', M)]} />
+        <div style={{ fontSize: 12, color: C.textMut, marginTop: 8 }}>1m test P&amp;L at 1 MES: <b style={{ color: T.pnl >= 0 ? C.green : C.red }}>{T.pnl >= 0 ? '+' : '-'}${Math.abs(T.pnl).toFixed(2)}</b></div>
+      </Box>
+      {sorted.length > 0 ? (
+        <Box C={C} title="All 1m test trades">
+          <MiniTable C={C} cols={['Date', 'Entry', 'Side', 'Price', 'Pts', 'R', 'Best R', '1 MES', 'Size taken']} rows={sorted.map(t => testRow(t, t._date))} />
+        </Box>
+      ) : <div style={{ fontSize: 13, color: C.textMut }}>No 1m test trades yet.</div>}
     </div>
   );
 }

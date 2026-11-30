@@ -41,3 +41,27 @@ test('options observations rows', () => {
   expect(rows[0][3]).toBe(true);
   expect(rows[2][3]).toBe(null);
 });
+
+describe('1m test bucket', () => {
+  const { testStats, testTradesOf } = require('./planData');
+  const t1 = { result: 'L', ticker: 'MES', contracts: '1', rStats: { R: -1, points: -8.25, mfe_R: 0.42 }, sizeTaken: '2 ES' };
+  const t2 = { result: 'L', ticker: 'MES', contracts: '1', rStats: { R: -1, points: -6.75, mfe_R: 0.3 } };
+  const t3 = { result: 'W', ticker: 'MES', contracts: '1', points: '10' };
+  test('scores every test as 1 MES', () => {
+    const s = testStats([t1, t2]);
+    expect(s.n).toBe(2); expect(s.wins).toBe(0); expect(s.totalR).toBe(-2);
+    expect(s.pnl).toBe(-75);
+  });
+  test('falls back to points field', () => { expect(testStats([t3]).pnl).toBe(50); });
+  test('reads only test_trades_1m, never trades', () => {
+    expect(testTradesOf({ trades: [t3], test_trades_1m: [t1, {}] })).toEqual([t1]);
+    expect(testTradesOf({})).toEqual([]);
+  });
+});
+
+test('a newer sync replaces the 1m test list in a stale tab', () => {
+  const stale = { pre: {}, trades: [], test_trades_1m: [{ result: 'L' }] };
+  const server = { pre: { claude: { synced_at: '2026-11-30T11:00' } }, trades: [], test_trades_1m: [{ result: 'L' }, { result: 'W' }] };
+  expect(mergeDay(server, stale).test_trades_1m).toHaveLength(2);
+  expect(mergeDay({ trades: [], test_trades_1m: [{ result: 'W' }] }, { trades: [] }).test_trades_1m).toHaveLength(1);
+});
